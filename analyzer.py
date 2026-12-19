@@ -1,5 +1,32 @@
 
-from androguard.misc import AnalyzeAPK
+from androguard.core.apk import APK
+from androguard.core.dex import DEX
+import logging
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("MODRIX-X")
+
+MAX_RESULTS = 100000
+
+def get_return_type(descriptor):
+    if ")" not in descriptor:
+        return "Unknown"
+
+    value = descriptor.rsplit(")", 1)[-1]
+
+    types = {
+        "Z": "Boolean",
+        "V": "Void",
+        "I": "Int",
+        "J": "Long",
+        "F": "Float",
+        "D": "Double",
+        "B": "Byte",
+        "C": "Char",
+        "S": "Short"
+    }
+
+    return types.get(value, value or "Unknown")
 
 
 def analyze_apk(file_path):
@@ -7,73 +34,62 @@ def analyze_apk(file_path):
     seen = set()
 
     try:
-        apk, dex_files, analysis = AnalyzeAPK(file_path)
+        log.info("Opening APK")
+        apk = APK(file_path)
 
-        for dex in dex_files:
+        dex_files = apk.get_all_dex()
 
-            # دعم واجهة Androguard الحديثة
-            if hasattr(dex, "get_methods"):
-                for method in dex.get_methods():
-                    class_name = str(
-                        getattr(method, "class_name", "")
-                    )
-                    method_name = str(
-                        getattr(method, "name", "")
-                    )
-                    descriptor = str(
-                        getattr(method, "proto", "")
-                    )
+        if not dex_files:
+            raise ValueError("No DEX files found")
 
-                    if not method_name:
-                        continue
+        log.info("Found %s DEX files", len(dex_files))
 
-                    return_type = (
-                        descriptor.rsplit(")", 1)[-1]
-                        if ")" in descriptor else "Unknown"
-                    )
+        for dex_index, dex_data in enumerate(dex_files):
+            log.info("Reading DEX %s", dex_index)
 
-                    key = (class_name, method_name, descriptor)
-                    if key in seen:
-                        continue
-                    seen.add(key)
+            dex = DEX(dex_data)
 
-                    results.append({
-                        "className": class_name,
-                        "method": method_name,
-                        "returnType": return_type,
-                        "confidence": None,
-                        "evidence": "استخراج بنيوي؛ لم يُصنّف بعد"
-                    })
-
-            # دعم واجهة Androguard القديمة
-            else:
-                for cls in dex.get_classes():
+            for cls in dex.get_classes():
+                try:
                     class_name = cls.get_name()
 
                     for method in cls.get_methods():
-                        method_name = method.get_name()
-                        descriptor = method.get_descriptor()
+                        try:
+                            name = method.get_name()
+                            descriptor = method.get_descriptor()
 
-                        key = (class_name, method_name, descriptor)
-                        if key in seen:
+                            key = (class_name, name, descriptor)
+
+                            if key in seen:
+                                continue
+
+                            seen.add(key)
+
+                            results.append({
+                                "className": class_name,
+                                "method": name,
+                                "returnType": get_return_type(
+                                    descriptor
+                                ),
+                                "descriptor": descriptor,
+                                "dexIndex": dex_index,
+                                "confidence": None,
+                                "evidence": "استخراج مباشر من DEX"
+                            })
+
+                            if len(results) >= MAX_RESULTS:
+                                log.warning("Result limit reached")
+                                return results
+
+                        except Exception:
                             continue
-                        seen.add(key)
 
-                        return_type = (
-                            descriptor.rsplit(")", 1)[-1]
-                        )
+                except Exception:
+                    continue
 
-                        results.append({
-                            "className": class_name,
-                            "method": method_name,
-                            "returnType": return_type,
-                            "confidence": None,
-                            "evidence": "استخراج بنيوي؛ لم يُصنّف بعد"
-                        })
-
+        log.info("Extraction completed: %s methods", len(results))
         return results
 
-    except Exception as error:
-        raise RuntimeError(
-            "DEX extraction failed: " + str(error)
-        ) from error
+    except Exception:
+        log.exception("APK extraction failed")
+        raise RuntimeError("APK/DEX extraction failed")
