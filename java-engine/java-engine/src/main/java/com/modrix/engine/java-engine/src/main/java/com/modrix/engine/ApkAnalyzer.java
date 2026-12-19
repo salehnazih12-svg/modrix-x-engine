@@ -30,24 +30,24 @@ public class ApkAnalyzer {
                 for (JavaMethod method : cls.getMethods()) {
 
                     String methodName = method.getName();
-                    String signature = method.getMethodNode()
-                            .getMethodInfo()
-                            .getShortId();
+                    String returnType =
+                            method.getReturnType().toString();
 
-                    String key = className + "|" + signature;
+                    String key = className + "|" + methodName
+                            + "|" + returnType;
 
                     if (!seen.add(key)) {
                         continue;
                     }
 
-                    Map<String, Object> item = new LinkedHashMap<>();
+                    Map<String, Object> item =
+                            new LinkedHashMap<>();
 
                     item.put("className", className);
                     item.put("method", methodName);
-                    item.put("descriptor", signature);
-                    item.put("returnType", "راجع التوقيع الأصلي");
+                    item.put("returnType", returnType);
                     item.put("confidence", null);
-                    item.put("evidence", "استخراج بنيوي بواسطة JADX");
+                    item.put("evidence", "JADX structural extraction");
 
                     results.add(item);
 
